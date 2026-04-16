@@ -44,6 +44,7 @@ user:message_hook(_, informational, _) :- !.
 :- http_handler(root(api/blackboard),api_blackboard,[]).
 :- http_handler(root(api/source),    api_source,    []).
 :- http_handler(root(api/save),      api_save,      [method(post)]).
+:- http_handler(root(api/save_file), api_save_file, [method(post)]).
 :- http_handler(root(api/ai/status), api_ai_status, []).
 :- http_handler(root(api/ai/key),    api_ai_key,    [method(post)]).
 :- http_handler(root(api/ai/ask),    api_ai_ask,    [method(post)]).
@@ -446,6 +447,34 @@ api_save(Request) :-
         reply_json_dict(_{ok: true, message: "Saved"})
     ;
         reply_json_dict(_{ok: false, error: "No agent file loaded"})
+    ).
+
+%% POST /api/save-file - Save agent file with explicit filename
+%%   Body: {"filename": "path/to/file.pl", "content": "...source code..."}
+api_save_file(Request) :-
+    cors_enable,
+    http_read_json_dict(Request, Dict),
+    % Handle both string and atom values
+    (atom(Dict.filename) -> Filename = Dict.filename ; atom_string(Filename, Dict.filename)),
+    (atom(Dict.content) -> Content = Dict.content ; atom_string(Content, Dict.content)),
+    string_length(Content, ContentLength),
+    format(user_error, "[save-file] Filename: ~w, Content length: ~d~n", [Filename, ContentLength]),
+    (Filename \= '' ->
+        catch(
+            (setup_call_cleanup(
+                open(Filename, write, Stream),
+                write(Stream, Content),
+                close(Stream)
+            ),
+             format(user_error, "[save-file] Successfully saved to ~w~n", [Filename]),
+             reply_json_dict(_{ok: true, message: "File saved"})),
+            Error,
+            (term_to_atom(Error, ErrAtom),
+             format(user_error, "[save-file] Error: ~w~n", [ErrAtom]),
+             reply_json_dict(_{ok: false, error: ErrAtom}))
+        )
+    ;
+        reply_json_dict(_{ok: false, error: "No filename provided"})
     ).
 
 %% ============================================================
